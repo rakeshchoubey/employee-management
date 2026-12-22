@@ -145,7 +145,7 @@ jobs:
     runs-on: ubuntu-latest
 
     environment:
-      name: dev
+      name: DEV
 
     steps:
       - name: Checkout source code
