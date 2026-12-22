@@ -41,8 +41,7 @@ jobs:
           echo "Environment : DEV"
           echo "AWS Region: ${{ vars.AWS_REGION }}"
           echo "Role ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}"
-          name: Build and Publish Release
-          runs-on: ubuntu-latest
+          
       - name: Checkout source code
         uses: actions/checkout@v4
 
