@@ -35,13 +35,6 @@ jobs:
       docker_image: ${{ steps.image.outputs.image_uri }}
 
     steps:
-      - name: Verify deployment configuration
-        run: |
-          echo "Repository: $GITHUB_REPOSITORY"
-          echo "Environment : DEV"
-          echo "AWS Region: ${{ vars.AWS_REGION }}"
-          echo "Role ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}"
-          
       - name: Checkout source code
         uses: actions/checkout@v4
 
@@ -50,7 +43,14 @@ jobs:
         shell: bash
         run: |
           echo "release_id=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-
+      
+      - name: Verify deployment configuration
+        run: |
+          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Environment : DEV"
+          echo "AWS Region: ${{ vars.AWS_REGION }}"
+          echo "Role ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}"
+          
       # ------------------------------------------------------
       # Build Spring Boot backend
       # ------------------------------------------------------
