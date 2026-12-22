@@ -1,7 +1,8 @@
+//For local setup
+//const API_URL = import.meta.env.VITE_API_URL ||"http://localhost:8080/api/employees";
 
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  "http://localhost:8080/api/employees";
+//For AWS ECS setup
+const API_URL = import.meta.env.VITE_API_URL ||"/api/employees";
 
 async function handleResponse(response) {
   if (!response.ok) {

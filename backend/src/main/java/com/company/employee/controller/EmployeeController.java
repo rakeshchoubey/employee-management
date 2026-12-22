@@ -14,7 +14,9 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/employees")
-@CrossOrigin(origins = "http://localhost:5173")
+
+//We will use same-origin API routing through Vite locally and the ALB in AWS.
+//@CrossOrigin(origins = "http://localhost:5173")
 public class EmployeeController {
 
     private final EmployeeRepository repository;

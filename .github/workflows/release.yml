@@ -1,0 +1,452 @@
+
+name: Employee Management - Release Pipeline
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+# Prevent two releases from deploying simultaneously.
+concurrency:
+  group: employee-management-release
+  cancel-in-progress: false
+
+env:
+  DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+
+jobs:
+
+  # ==========================================================
+  # JOB 1: BUILD APPLICATION AND PUBLISH RELEASE ARTIFACTS
+  # ==========================================================
+
+  build-and-publish:
+    name: Build and Publish Release
+    runs-on: ubuntu-latest
+
+    outputs:
+      release_id: ${{ steps.release.outputs.release_id }}
+      docker_image: ${{ steps.image.outputs.image_uri }}
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Generate release ID
+        id: release
+        shell: bash
+        run: |
+          echo "release_id=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      # ------------------------------------------------------
+      # Build Spring Boot backend
+      # ------------------------------------------------------
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build backend
+        working-directory: backend
+        run: |
+          chmod +x mvnw
+          ./mvnw -B clean verify
+
+      # ------------------------------------------------------
+      # Build React frontend
+      # ------------------------------------------------------
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_API_URL: /api/employees
+        run: |
+          npm ci
+          npm run build
+
+      # ------------------------------------------------------
+      # Publish frontend artifact
+      # ------------------------------------------------------
+
+      - name: Upload frontend release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: employee-frontend-${{ github.sha }}
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 90
+
+      # ------------------------------------------------------
+      # Authenticate with Docker Hub
+      # ------------------------------------------------------
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # ------------------------------------------------------
+      # Build and push backend image
+      # ------------------------------------------------------
+
+      - name: Build and push backend Docker image
+        id: docker-build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: |
+            ${{ env.DOCKERHUB_REPOSITORY }}:${{ github.sha }}
+
+      # ------------------------------------------------------
+      # Capture immutable Docker image digest
+      # ------------------------------------------------------
+
+      - name: Set immutable Docker image reference
+        id: image
+        shell: bash
+        run: |
+          IMAGE_URI="${DOCKERHUB_REPOSITORY}@${{ steps.docker-build.outputs.digest }}"
+
+          echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
+
+          echo "Release ID: ${GITHUB_SHA}"
+          echo "Docker image: ${IMAGE_URI}"
+
+
+  # ==========================================================
+  # JOB 2: DEPLOY TO DEV
+  # ==========================================================
+
+  deploy-dev:
+    name: Deploy to DEV
+    needs: build-and-publish
+    runs-on: ubuntu-latest
+
+    environment:
+      name: dev
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Download frontend release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: employee-frontend-${{ needs.build-and-publish.outputs.release_id }}
+          path: frontend/dist
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # ------------------------------------------------------
+      # Deploy React frontend to DEV S3
+      # ------------------------------------------------------
+
+      - name: Deploy frontend to DEV S3
+        run: |
+          aws s3 sync frontend/dist/ \
+            "s3://${{ vars.FRONTEND_BUCKET }}/" \
+            --delete \
+            --exclude "index.html" \
+            --cache-control "public,max-age=31536000,immutable"
+
+          aws s3 cp frontend/dist/index.html \
+            "s3://${{ vars.FRONTEND_BUCKET }}/index.html" \
+            --cache-control "no-cache,no-store,must-revalidate" \
+            --content-type "text/html"
+
+          
+      # ------------------------------------------------------
+      # Retrieve existing DEV task definition
+      # ------------------------------------------------------
+
+      - name: Download DEV ECS task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition "${{ vars.ECS_TASK_FAMILY }}" \
+            --query taskDefinition \
+            --output json > task-definition.json
+
+      # ------------------------------------------------------
+      # Update container image using AWS official action
+      # ------------------------------------------------------
+
+      - name: Render DEV ECS task definition
+        id: render-task
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ vars.ECS_CONTAINER_NAME }}
+          image: ${{ needs.build-and-publish.outputs.docker_image }}
+
+      # ------------------------------------------------------
+      # Deploy updated task definition to DEV ECS
+      # ------------------------------------------------------
+
+      - name: Deploy backend to DEV ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render-task.outputs.task-definition }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          service: ${{ vars.ECS_SERVICE }}
+          wait-for-service-stability: true
+
+      # ------------------------------------------------------
+      # Invalidate DEV CloudFront cache
+      # ------------------------------------------------------
+
+      - name: Invalidate DEV CloudFront cache
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
+            --paths "/*"
+
+      - name: DEV deployment summary
+        run: |
+          echo "DEV deployment completed."
+          echo "Release: ${{ needs.build-and-publish.outputs.release_id }}"
+          echo "Image: ${{ needs.build-and-publish.outputs.docker_image }}"
+
+
+  # ==========================================================
+  # JOB 3: DEPLOY TO QA
+  # ==========================================================
+
+  deploy-qa:
+    name: Deploy to QA
+    needs:
+      - build-and-publish
+      - deploy-dev
+
+    runs-on: ubuntu-latest
+
+    environment:
+      name: qa
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Download frontend release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: employee-frontend-${{ needs.build-and-publish.outputs.release_id }}
+          path: frontend/dist
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # ------------------------------------------------------
+      # Deploy React frontend to QA S3
+      # ------------------------------------------------------
+
+      - name: Deploy frontend to QA S3
+        run: |
+          aws s3 sync frontend/dist/ \
+            "s3://${{ vars.FRONTEND_BUCKET }}/" \
+            --delete \
+            --exclude "index.html" \
+            --cache-control "public,max-age=31536000,immutable"
+
+          aws s3 cp frontend/dist/index.html \
+            "s3://${{ vars.FRONTEND_BUCKET }}/index.html" \
+            --cache-control "no-cache,no-store,must-revalidate" \
+            --content-type "text/html"
+
+      # ------------------------------------------------------
+      # Retrieve existing QA task definition
+      # ------------------------------------------------------
+
+      - name: Download QA ECS task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition "${{ vars.ECS_TASK_FAMILY }}" \
+            --query taskDefinition \
+            --output json > task-definition.json
+
+      # ------------------------------------------------------
+      # Update container image using AWS official action
+      # ------------------------------------------------------
+
+      - name: Render QA ECS task definition
+        id: render-task
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ vars.ECS_CONTAINER_NAME }}
+          image: ${{ needs.build-and-publish.outputs.docker_image }}
+
+      # ------------------------------------------------------
+      # Deploy updated task definition to QA ECS
+      # ------------------------------------------------------
+
+      - name: Deploy backend to QA ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render-task.outputs.task-definition }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          service: ${{ vars.ECS_SERVICE }}
+          wait-for-service-stability: true
+
+      # ------------------------------------------------------
+      # Invalidate QA CloudFront cache
+      # ------------------------------------------------------
+
+      - name: Invalidate QA CloudFront cache
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
+            --paths "/*"
+
+      - name: QA deployment summary
+        run: |
+          echo "QA deployment completed."
+          echo "Release: ${{ needs.build-and-publish.outputs.release_id }}"
+          echo "Image: ${{ needs.build-and-publish.outputs.docker_image }}"
+
+
+  # ==========================================================
+  # JOB 4: QA TEAM SIGN-OFF
+  # ==========================================================
+
+  qa-signoff:
+    name: QA Team Sign-off
+    needs: deploy-qa
+    runs-on: ubuntu-latest
+
+    environment:
+      name: qa-signoff
+
+    steps:
+      - name: Confirm QA approval
+        run: |
+          echo "QA team has approved this release."
+          echo "Release is eligible for production promotion."
+
+
+  # ==========================================================
+  # JOB 5: DEPLOY TO PRODUCTION
+  # ==========================================================
+
+  deploy-prod:
+    name: Deploy to PROD
+    needs:
+      - build-and-publish
+      - qa-signoff
+
+    runs-on: ubuntu-latest
+
+    environment:
+      name: production
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Download frontend release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: employee-frontend-${{ needs.build-and-publish.outputs.release_id }}
+          path: frontend/dist
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # ------------------------------------------------------
+      # Deploy React frontend to PROD S3
+      # ------------------------------------------------------
+
+      - name: Deploy frontend to PROD S3
+        run: |
+          aws s3 sync frontend/dist/ \
+            "s3://${{ vars.FRONTEND_BUCKET }}/" \
+            --delete \
+            --exclude "index.html" \
+            --cache-control "public,max-age=31536000,immutable"
+
+          aws s3 cp frontend/dist/index.html \
+            "s3://${{ vars.FRONTEND_BUCKET }}/index.html" \
+            --cache-control "no-cache,no-store,must-revalidate" \
+            --content-type "text/html"
+
+      # ------------------------------------------------------
+      # Retrieve existing PROD task definition
+      # ------------------------------------------------------
+
+      - name: Download PROD ECS task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition "${{ vars.ECS_TASK_FAMILY }}" \
+            --query taskDefinition \
+            --output json > task-definition.json
+
+      # ------------------------------------------------------
+      # Update container image using AWS official action
+      # ------------------------------------------------------
+
+      - name: Render PROD ECS task definition
+        id: render-task
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ vars.ECS_CONTAINER_NAME }}
+          image: ${{ needs.build-and-publish.outputs.docker_image }}
+
+      # ------------------------------------------------------
+      # Deploy updated task definition to PROD ECS
+      # ------------------------------------------------------
+
+      - name: Deploy backend to PROD ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render-task.outputs.task-definition }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          service: ${{ vars.ECS_SERVICE }}
+          wait-for-service-stability: true
+
+      # ------------------------------------------------------
+      # Invalidate PROD CloudFront cache
+      # ------------------------------------------------------
+
+      - name: Invalidate PROD CloudFront cache
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
+            --paths "/*"
+
+      - name: Production deployment summary
+        run: |
+          echo "PRODUCTION deployment completed."
+          echo "Release: ${{ needs.build-and-publish.outputs.release_id }}"
+          echo "Image: ${{ needs.build-and-publish.outputs.docker_image }}"
