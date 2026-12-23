@@ -160,9 +160,9 @@ jobs:
         
       - name: Verify deployment configuration
         run: |
-          echo "Repository: $GITHUB_REPOSITORY"
-          echo "AWS Region: ${{ vars.AWS_REGION }}"
-          echo "Role ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}"
+           echo "Repository: $GITHUB_REPOSITORY"
+           echo "AWS Region: ${{ vars.AWS_REGION }}"
+           echo "Role ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}"
           
       - name: Download frontend release artifact
         uses: actions/download-artifact@v4
