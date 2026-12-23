@@ -217,7 +217,11 @@ jobs:
       # ------------------------------------------------------
       # Update container image using AWS official action
       # ------------------------------------------------------
-
+      - name: Debug Docker image output
+        run: |
+           echo "Docker image: ${{ needs.build-and-publish.outputs.docker_image }}"
+           echo "Container name: ${{ vars.ECS_CONTAINER_NAME }}"
+      
       - name: Render DEV ECS task definition
         id: render-task
         uses: aws-actions/amazon-ecs-render-task-definition@v1
