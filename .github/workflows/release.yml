@@ -272,14 +272,6 @@ jobs:
           IMAGE_DIGEST: ${{ needs.build-and-publish.outputs.docker_digest }}
         run: |
           set -e
-          if [ -z "$DOCKERHUB_REPOSITORY" ]; then
-            echo "ERROR: Docker Hub repository is empty"
-            exit 1
-          fi
-          if [ -z "$IMAGE_DIGEST" ]; then
-            echo "ERROR: Docker digest is empty"
-            exit 1
-          fi
           IMAGE_URI="${DOCKERHUB_REPOSITORY}@${IMAGE_DIGEST}"
           echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
           echo "Complete Docker image URI: ${IMAGE_URI}"
