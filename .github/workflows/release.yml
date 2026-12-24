@@ -52,7 +52,6 @@ jobs:
       - name: Verify deployment configuration
         run: |
           echo "Repository: $GITHUB_REPOSITORY"
-          echo "Environment : DEV"
           echo "AWS Region: ${{ vars.AWS_REGION }}"
           echo "Role ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}"
           
