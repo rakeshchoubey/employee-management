@@ -149,10 +149,17 @@ jobs:
             exit 1
           fi
           IMAGE_URI="${DOCKERHUB_REPOSITORY}@${IMAGE_DIGEST}"
-          echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
-          echo "GITHUB_OUTPUT file content:"
-          cat "$GITHUB_OUTPUT"
           echo "Final Docker image: ${IMAGE_URI}"
+          echo "GITHUB_OUTPUT path: ${GITHUB_OUTPUT}"
+          echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
+          echo "Exit code: $?"
+          echo "Output file size:"
+          wc -c "${GITHUB_OUTPUT}"
+          echo "Output file content:"
+          cat "${GITHUB_OUTPUT}"
+          echo "Output file permissions:"
+          ls -l "${GITHUB_OUTPUT}"
+          
 
 
   # ==========================================================
