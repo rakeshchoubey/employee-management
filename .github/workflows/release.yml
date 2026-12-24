@@ -123,7 +123,7 @@ jobs:
           push: true
           # FIXED: Added DOCKERHUB_USERNAME prefix
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ vars.DOCKERHUB_REPOSITORY }}:${{ github.sha }}
+            ${{ vars.DOCKERHUB_REPOSITORY }}:${{ github.sha }}
 
       - name: Verify digest output
         run: |
@@ -209,8 +209,7 @@ jobs:
           task-definition: task-definition.json
           container-name: ${{ vars.ECS_CONTAINER_NAME }}
           # FIXED: Reconstruct full URI directly using secret + var + output digest
-          image: ${{ secrets.DOCKERHUB_USERNAME }}/${{ vars.DOCKERHUB_REPOSITORY }}@${{ needs.build-and-publish.outputs.docker_digest }}
-
+          image: ${{ vars.DOCKERHUB_REPOSITORY }}@${{ needs.build-and-publish.outputs.docker_digest }}
       # ------------------------------------------------------
       # Deploy updated task definition to DEV ECS
       # ------------------------------------------------------
