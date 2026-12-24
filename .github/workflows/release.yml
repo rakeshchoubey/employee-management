@@ -159,7 +159,12 @@ jobs:
           cat "${GITHUB_OUTPUT}"
           echo "Output file permissions:"
           ls -l "${GITHUB_OUTPUT}"
-          
+
+      - name: Verify image step output
+        shell: bash
+        run: |
+          echo "Image output:"
+          echo "${{ steps.image.outputs.image_uri }}"
 
 
   # ==========================================================
