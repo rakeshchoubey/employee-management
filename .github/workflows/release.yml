@@ -43,6 +43,11 @@ jobs:
         shell: bash
         run: |
           echo "release_id=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Release ID: ${GITHUB_SHA}"
+      
+      - name: Verify release ID
+        run: |
+           echo "Release ID in veryfy step: ${{ steps.release.outputs.release_id }}"
       
       - name: Verify deployment configuration
         run: |
