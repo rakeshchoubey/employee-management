@@ -194,7 +194,7 @@ jobs:
           IMAGE_DIGEST: ${{ needs.build-and-publish.outputs.docker_digest }}
         run: |
           echo "Docker image: ${IMAGE_DIGEST}"
-          if [ -z "$DOCKER_IMAGE" ]; then
+          if [ -z "$IMAGE_DIGEST" ]; then
             echo "ERROR: Docker image was not received from build-and-publish"
             exit 1
           fi
