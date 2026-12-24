@@ -142,9 +142,15 @@ jobs:
           DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
           IMAGE_DIGEST: ${{ steps.docker-build.outputs.digest }}
         run: |
+          echo "Repository: ${DOCKERHUB_REPOSITORY}"
+          echo "Digest: ${IMAGE_DIGEST}"
+          if [ -z "$IMAGE_DIGEST" ]; then
+            echo "ERROR: Docker image digest is empty"
+            exit 1
+          fi
           IMAGE_URI="${DOCKERHUB_REPOSITORY}@${IMAGE_DIGEST}"
           echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
-          echo "Docker image: ${IMAGE_URI}"
+          echo "Final Docker image: ${IMAGE_URI}"
 
 
   # ==========================================================
@@ -160,9 +166,22 @@ jobs:
       name: DEV
 
     steps:
+      
       - name: Checkout source code
         uses: actions/checkout@v4
-        
+
+      - name: Verify Docker image from previous job
+        shell: bash
+        env:
+          DOCKER_IMAGE: ${{ needs.build-and-publish.outputs.docker_image }}
+        run: |
+          echo "Docker image: ${DOCKER_IMAGE}"
+  
+          if [ -z "$DOCKER_IMAGE" ]; then
+            echo "ERROR: Docker image was not received from build-and-publish"
+            exit 1
+          fi
+      
       - name: Verify deployment configuration
         run: |
            echo "Repository: $GITHUB_REPOSITORY"
