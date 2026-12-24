@@ -129,7 +129,7 @@ jobs:
           file: ./backend/Dockerfile
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ vars.DOCKERHUB_REPOSITORY }}:${{ github.sha }}
+            ${{ vars.DOCKERHUB_REPOSITORY }}:${{ github.sha }}
 
       # ------------------------------------------------------
       # Capture immutable Docker image digest
