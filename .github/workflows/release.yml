@@ -166,6 +166,11 @@ jobs:
           echo "Image output:"
           echo "${{ steps.image.outputs.image_uri }}"
 
+      - name: Verify job output mapping
+        env:
+          IMAGE_FROM_STEP: ${{ steps.image.outputs.image_uri }}
+        run: |
+          echo "Step output: ${IMAGE_FROM_STEP}"
 
   # ==========================================================
   # JOB 2: DEPLOY TO DEV
