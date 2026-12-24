@@ -166,7 +166,6 @@ jobs:
       name: DEV
 
     steps:
-      
       - name: Checkout source code
         uses: actions/checkout@v4
 
@@ -176,7 +175,6 @@ jobs:
           DOCKER_IMAGE: ${{ needs.build-and-publish.outputs.docker_image }}
         run: |
           echo "Docker image: ${DOCKER_IMAGE}"
-  
           if [ -z "$DOCKER_IMAGE" ]; then
             echo "ERROR: Docker image was not received from build-and-publish"
             exit 1
