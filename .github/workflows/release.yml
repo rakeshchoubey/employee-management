@@ -133,12 +133,12 @@ jobs:
       - name: Set immutable Docker image reference
         id: image
         shell: bash
+        env:
+          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+          IMAGE_DIGEST: ${{ steps.docker-build.outputs.digest }}
         run: |
-          IMAGE_URI="${DOCKERHUB_REPOSITORY}@${{ steps.docker-build.outputs.digest }}"
-
+          IMAGE_URI="${DOCKERHUB_REPOSITORY}@${IMAGE_DIGEST}"
           echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
-
-          echo "Release ID: ${GITHUB_SHA}"
           echo "Docker image: ${IMAGE_URI}"
 
 
