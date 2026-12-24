@@ -32,7 +32,7 @@ jobs:
 
     outputs:
       release_id: ${{ steps.release.outputs.release_id }}
-      docker_image: ${{ steps.image.outputs.image_uri }}
+      docker_digest: ${{ steps.docker-build.outputs.digest }}
 
     steps:
       - name: Checkout source code
@@ -191,13 +191,14 @@ jobs:
       - name: Verify Docker image from previous job
         shell: bash
         env:
-          DOCKER_IMAGE: ${{ needs.build-and-publish.outputs.docker_image }}
+          IMAGE_DIGEST: ${{ needs.build-and-publish.outputs.docker_digest }}
         run: |
-          echo "Docker image: ${DOCKER_IMAGE}"
+          echo "Docker image: ${IMAGE_DIGEST}"
           if [ -z "$DOCKER_IMAGE" ]; then
             echo "ERROR: Docker image was not received from build-and-publish"
             exit 1
           fi
+          echo "Docker image: ${DOCKERHUB_REPOSITORY}@${IMAGE_DIGEST}"
       
       - name: Verify deployment configuration
         run: |
@@ -260,7 +261,7 @@ jobs:
       # ------------------------------------------------------
       - name: Debug Docker image output
         run: |
-           echo "Docker image: ${{ needs.build-and-publish.outputs.docker_image }}"
+           echo "Docker image: ${{ needs.build-and-publish.outputs.docker_digest }}"
            echo "Container name: ${{ vars.ECS_CONTAINER_NAME }}"
       
       - name: Render DEV ECS task definition
@@ -269,7 +270,7 @@ jobs:
         with:
           task-definition: task-definition.json
           container-name: ${{ vars.ECS_CONTAINER_NAME }}
-          image: ${{ needs.build-and-publish.outputs.docker_image }}
+          image: ${{ needs.build-and-publish.outputs.docker_digest }}
 
       # ------------------------------------------------------
       # Deploy updated task definition to DEV ECS
