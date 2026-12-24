@@ -264,25 +264,13 @@ jobs:
            echo "Docker image: ${{ needs.build-and-publish.outputs.docker_digest }}"
            echo "Container name: ${{ vars.ECS_CONTAINER_NAME }}"
       
-      - name: Construct DEV Docker image URI
-        id: dev-image
-        shell: bash
-        env:
-          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
-          IMAGE_DIGEST: ${{ needs.build-and-publish.outputs.docker_digest }}
-        run: |
-          set -e
-          IMAGE_URI="${DOCKERHUB_REPOSITORY}@${IMAGE_DIGEST}"
-          echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
-          echo "Complete Docker image URI: ${IMAGE_URI}"
-
       - name: Render DEV ECS task definition
         id: render-task
         uses: aws-actions/amazon-ecs-render-task-definition@v1
         with:
           task-definition: task-definition.json
           container-name: ${{ vars.ECS_CONTAINER_NAME }}
-          image: ${{ steps.dev-image.outputs.image_uri }}
+          image: ${{ needs.build-and-publish.outputs.docker_digest }}
 
       # ------------------------------------------------------
       # Deploy updated task definition to DEV ECS
