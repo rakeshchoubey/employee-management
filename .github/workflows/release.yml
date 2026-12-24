@@ -138,27 +138,9 @@ jobs:
       - name: Set immutable Docker image reference
         id: image
         shell: bash
-        env:
-          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
-          IMAGE_DIGEST: ${{ steps.docker-build.outputs.image_uri }}
         run: |
-          echo "Repository: ${DOCKERHUB_REPOSITORY}"
-          echo "Digest: ${IMAGE_DIGEST}"
-          if [ -z "$IMAGE_DIGEST" ]; then
-            echo "ERROR: Docker image digest is empty"
-            exit 1
-          fi
-          #IMAGE_URI="${DOCKERHUB_REPOSITORY}@${IMAGE_DIGEST}"
           echo "image_uri=${{ secrets.DOCKERHUB_USERNAME }}/${{ vars.DOCKERHUB_REPOSITORY }}@${{ steps.docker-build.outputs.digest }}" >> "$GITHUB_OUTPUT"
-          #echo "Final Docker image: ${IMAGE_URI}"
           echo "GITHUB_OUTPUT path: ${GITHUB_OUTPUT}"
-          #echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
-          #echo "Exit code: $?"
-          #echo "Output file size:"
-          #wc -c "${GITHUB_OUTPUT}"
-          #echo "Output file content:"
-          #cat "${GITHUB_OUTPUT}"
-          #echo "Output file permissions:"
           ls -l "${GITHUB_OUTPUT}"
 
       - name: Verify image step output
