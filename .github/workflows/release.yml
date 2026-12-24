@@ -150,6 +150,8 @@ jobs:
           fi
           IMAGE_URI="${DOCKERHUB_REPOSITORY}@${IMAGE_DIGEST}"
           echo "image_uri=${IMAGE_URI}" >> "$GITHUB_OUTPUT"
+          echo "GITHUB_OUTPUT file content:"
+          cat "$GITHUB_OUTPUT"
           echo "Final Docker image: ${IMAGE_URI}"
 
 
