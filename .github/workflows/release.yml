@@ -7,6 +7,7 @@ on:
       - main
   workflow_dispatch:
 
+
 permissions:
   contents: read
   id-token: write
@@ -27,7 +28,8 @@ jobs:
   build-and-publish:
     name: Build and Publish Release
     runs-on: ubuntu-latest
-
+    environment:
+      name: DEV 
     outputs:
       release_id: ${{ steps.release.outputs.release_id }}
       docker_digest: ${{ steps.docker-build.outputs.digest }}
