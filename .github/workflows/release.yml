@@ -203,7 +203,7 @@ jobs:
              exit 1
           fi
           docker images
-          echo "Docker image validation successful"
+          echo "Docker image validation successful "
           echo "::endgroup::"
 
       - name: Download frontend release artifact
