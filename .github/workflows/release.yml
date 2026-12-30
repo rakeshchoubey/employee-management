@@ -31,10 +31,22 @@ jobs:
     outputs:
       release_id: ${{ steps.release.outputs.release_id }}
       docker_digest: ${{ steps.docker-build.outputs.digest }}
+      image_id: ${{ steps.docker-build.outputs.imageid }}	  
 
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
+
+      - name: Initialize logging
+        run: |
+          echo "::group::Pipeline Initialization"
+          echo "::notice title=Pipeline Started::Employee Management CI-CD started"
+          echo "Repository: $GITHUB_REPOSITORY"
+          echo "Branch: $GITHUB_REF_NAME"
+          echo "Commit: $GITHUB_SHA"
+          echo "Run ID: $GITHUB_RUN_ID"
+          echo "Runner: $RUNNER_OS"
+          echo "::endgroup::"
 
       - name: Generate release ID
         id: release
@@ -63,8 +75,24 @@ jobs:
       - name: Build backend
         working-directory: backend
         run: |
+          echo "::group::Maven Build"
+          echo "::notice::Starting Maven build"
           chmod +x mvnw
           ./mvnw -B clean verify
+          echo "::notice::Maven build completed successfully"
+          echo "::endgroup::"
+
+      - name: Verify JAR
+        run: |
+         echo "::group::Artifact Verification"
+         if [ -f backend/target/*.jar ]; then
+           echo "JAR artifact generated"
+           ls -lh backend/target/*.jar
+         else
+           echo "::error title=Artifact Missing::JAR file not generated"
+           exit 1
+         fi
+         echo "::endgroup::"
 
       # ------------------------------------------------------
       # Build React frontend
@@ -128,6 +156,7 @@ jobs:
       - name: Verify digest output
         run: |
           echo "Digest: ${{ steps.docker-build.outputs.digest }}"
+          echo "Image ID: ${{ steps.docker-build.outputs.imageid }}"
 
 
   # ==========================================================
@@ -156,7 +185,27 @@ jobs:
             exit 1
           fi
           echo "Verified digest: ${IMAGE_DIGEST}"
-          
+
+      - name: Docker Image Diagnostics
+        env:
+            IMAGE: ${{ needs.docker-build.outputs.image_id }}
+            DIGEST: ${{ needs.docker-build.outputs.docker_digest }}
+        run: |
+          echo "::group::Docker Image Diagnostics"
+          echo "Image: $IMAGE"
+          echo "Digest: $DIGEST"
+          if [ -z "$IMAGE" ]; then
+              echo "::error::Docker image output is empty"
+              exit 1
+          fi
+          if [[ "$IMAGE" == sha256:* ]]; then
+             echo "::error::Invalid Docker image reference"
+             exit 1
+          fi
+          docker images
+          echo "Docker image validation successful "
+          echo "::endgroup::"
+
       - name: Download frontend release artifact
         uses: actions/download-artifact@v4
         with:
@@ -170,6 +219,14 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           audience: sts.amazonaws.com
 
+	  
+      - name: Verify AWS Identity
+        run: |
+          echo "::group::AWS Authentication Diagnostics"
+          echo "Checking AWS caller identity...This helps verify which AWS account and IAM role your GitHub Actions workflow is actually using."
+          aws sts get-caller-identity
+          echo "AWS authentication successful"
+          echo "::endgroup::
       # ------------------------------------------------------
       # Deploy React frontend to DEV S3
       # ------------------------------------------------------
