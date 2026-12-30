@@ -222,7 +222,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Release ID: $RELEASE_ID"
+          echo "ReleaseID: $RELEASE_ID"
           echo "Docker Repository: $DOCKER_REPOSITORY"
           echo "Docker Digest: $DIGEST"
 
