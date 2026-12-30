@@ -1,3 +1,4 @@
+
 name: Employee Management - Release Pipeline
 
 on:
@@ -20,20 +21,19 @@ env:
 jobs:
 
   # ==========================================================
-  # JOB 1: BUILD APPLICATION AND PUBLISH RELEASE ARTIFACTS
+  # JOB 1: BUILD AND PUBLISH
   # ==========================================================
 
   build-and-publish:
     name: Build and Publish Release
     runs-on: ubuntu-latest
 
-    # FIXED: Only output non-secret values (GitHub masks/drops outputs containing secrets!)
     outputs:
       release_id: ${{ steps.release.outputs.release_id }}
       docker_digest: ${{ steps.docker-build.outputs.digest }}
-      image_id: ${{ steps.docker-build.outputs.imageid }}	  
 
     steps:
+
       - name: Checkout source code
         uses: actions/checkout@v4
 
@@ -54,15 +54,29 @@ jobs:
         run: |
           echo "release_id=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           echo "Release ID: ${GITHUB_SHA}"
-      
+
       - name: Verify deployment configuration
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          DOCKER_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
         run: |
-          echo "Repository: $GITHUB_REPOSITORY"
-          echo "AWS Region: ${{ vars.AWS_REGION }}"
-          echo "Role ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}"
-          
+          set -euo pipefail
+
+          echo "AWS Region: $AWS_REGION"
+          echo "Docker Repository: $DOCKER_REPOSITORY"
+
+          test -n "$AWS_REGION" || {
+            echo "::error::AWS_REGION is not configured"
+            exit 1
+          }
+
+          test -n "$DOCKER_REPOSITORY" || {
+            echo "::error::DOCKERHUB_REPOSITORY is not configured"
+            exit 1
+          }
+
       # ------------------------------------------------------
-      # Build Spring Boot backend
+      # BUILD SPRING BOOT BACKEND
       # ------------------------------------------------------
 
       - name: Set up Java 21
@@ -75,27 +89,35 @@ jobs:
       - name: Build backend
         working-directory: backend
         run: |
+          set -euo pipefail
+
           echo "::group::Maven Build"
-          echo "::notice::Starting Maven build"
+
           chmod +x mvnw
           ./mvnw -B clean verify
+
           echo "::notice::Maven build completed successfully"
           echo "::endgroup::"
 
       - name: Verify JAR
+        shell: bash
         run: |
-         echo "::group::Artifact Verification"
-         if [ -f backend/target/*.jar ]; then
-           echo "JAR artifact generated"
-           ls -lh backend/target/*.jar
-         else
-           echo "::error title=Artifact Missing::JAR file not generated"
-           exit 1
-         fi
-         echo "::endgroup::"
+          set -euo pipefail
+
+          echo "::group::Artifact Verification"
+
+          if ! compgen -G "backend/target/*.jar" > /dev/null; then
+            echo "::error title=Artifact Missing::JAR file not generated"
+            exit 1
+          fi
+
+          ls -lh backend/target/*.jar
+
+          echo "::notice::JAR artifact verified"
+          echo "::endgroup::"
 
       # ------------------------------------------------------
-      # Build React frontend
+      # BUILD REACT FRONTEND
       # ------------------------------------------------------
 
       - name: Set up Node.js
@@ -110,11 +132,13 @@ jobs:
         env:
           VITE_API_URL: /api/employees
         run: |
+          set -euo pipefail
+
           npm ci
           npm run build
 
       # ------------------------------------------------------
-      # Publish frontend artifact
+      # UPLOAD FRONTEND ARTIFACT
       # ------------------------------------------------------
 
       - name: Upload frontend release artifact
@@ -126,7 +150,7 @@ jobs:
           retention-days: 90
 
       # ------------------------------------------------------
-      # Authenticate with Docker Hub
+      # DOCKER HUB AUTHENTICATION
       # ------------------------------------------------------
 
       - name: Log in to Docker Hub
@@ -139,7 +163,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       # ------------------------------------------------------
-      # Build and push backend image
+      # BUILD AND PUSH BACKEND IMAGE
       # ------------------------------------------------------
 
       - name: Build and push backend Docker image
@@ -149,15 +173,23 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           push: true
-          # FIXED: Added DOCKERHUB_USERNAME prefix
           tags: |
             ${{ vars.DOCKERHUB_REPOSITORY }}:${{ github.sha }}
 
-      - name: Verify digest output
+      - name: Verify Docker digest output
+        env:
+          DIGEST: ${{ steps.docker-build.outputs.digest }}
         run: |
-          echo "Digest: ${{ steps.docker-build.outputs.digest }}"
-          echo "Image ID: ${{ steps.docker-build.outputs.imageid }}"
+          set -euo pipefail
 
+          echo "Docker Digest: $DIGEST"
+
+          if [[ ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Invalid Docker digest"
+            exit 1
+          fi
+
+          echo "::notice::Docker image published successfully"
 
   # ==========================================================
   # JOB 2: DEPLOY TO DEV
@@ -172,46 +204,66 @@ jobs:
       name: DEV
 
     steps:
+
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      - name: Verify Docker digest from previous job
-        shell: bash
+      # ------------------------------------------------------
+      # VERIFY RELEASE OUTPUTS
+      # ------------------------------------------------------
+
+      - name: Verify Docker image outputs
         env:
-          IMAGE_DIGEST: ${{ needs.build-and-publish.outputs.docker_digest }}
+          RELEASE_ID: ${{ needs.build-and-publish.outputs.release_id }}
+          DIGEST: ${{ needs.build-and-publish.outputs.docker_digest }}
+          DOCKER_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
         run: |
-          if [ -z "$IMAGE_DIGEST" ]; then
-            echo "ERROR: Docker digest was not received from build-and-publish"
+          set -euo pipefail
+
+          echo "Release ID: $RELEASE_ID"
+          echo "Docker Repository: $DOCKER_REPOSITORY"
+          echo "Docker Digest: $DIGEST"
+
+          if [ -z "$RELEASE_ID" ]; then
+            echo "::error::Release ID is empty"
             exit 1
           fi
-          echo "Verified digest: ${IMAGE_DIGEST}"
 
-      - name: Docker Image Diagnostics
-        env:
-            IMAGE: ${{ needs.docker-build.outputs.image_id }}
-            DIGEST: ${{ needs.docker-build.outputs.docker_digest }}
-        run: |
-          echo "::group::Docker Image Diagnostics"
-          echo "Image: $IMAGE"
-          echo "Digest: $DIGEST"
-          if [ -z "$IMAGE" ]; then
-              echo "::error::Docker image output is empty"
-              exit 1
+          if [[ ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Invalid Docker digest received"
+            exit 1
           fi
-          if [[ "$IMAGE" == sha256:* ]]; then
-             echo "::error::Invalid Docker image reference"
-             exit 1
-          fi
-          docker images
-          echo "Docker image validation successful "
-          echo "::endgroup::"
+
+          IMAGE="${DOCKER_REPOSITORY}@${DIGEST}"
+
+          echo "Immutable Docker Image: $IMAGE"
+          echo "::notice::Docker image output verified"
+
+      # ------------------------------------------------------
+      # DOWNLOAD FRONTEND ARTIFACT
+      # ------------------------------------------------------
 
       - name: Download frontend release artifact
         uses: actions/download-artifact@v4
         with:
           name: employee-frontend-${{ needs.build-and-publish.outputs.release_id }}
           path: frontend/dist
-      
+
+      - name: Verify frontend artifact
+        run: |
+          set -euo pipefail
+
+          if [ ! -f frontend/dist/index.html ]; then
+            echo "::error::Frontend index.html is missing"
+            exit 1
+          fi
+
+          echo "Frontend artifact verified"
+
+      # ------------------------------------------------------
+      # AWS OIDC AUTHENTICATION
+      # ------------------------------------------------------
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -219,44 +271,62 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           audience: sts.amazonaws.com
 
-	  
       - name: Verify AWS Identity
         run: |
+          set -euo pipefail
+
           echo "::group::AWS Authentication Diagnostics"
-          echo "Checking AWS caller identity...This helps verify which AWS account and IAM role your GitHub Actions workflow is actually using."
+
+          echo "Checking AWS caller identity..."
+
           aws sts get-caller-identity
-          echo "AWS authentication successful"
-          echo "::endgroup::
+
+          echo "::notice::AWS authentication successful"
+
+          echo "::endgroup::"
+
       # ------------------------------------------------------
-      # Deploy React frontend to DEV S3
+      # DEPLOY REACT FRONTEND TO S3
       # ------------------------------------------------------
 
       - name: Deploy frontend to DEV S3
+        env:
+          FRONTEND_BUCKET: ${{ vars.FRONTEND_BUCKET }}
         run: |
+          set -euo pipefail
+
+          echo "Deploying frontend to S3: $FRONTEND_BUCKET"
+
           aws s3 sync frontend/dist/ \
-            "s3://${{ vars.FRONTEND_BUCKET }}/" \
+            "s3://${FRONTEND_BUCKET}/" \
             --delete \
             --exclude "index.html" \
             --cache-control "public,max-age=31536000,immutable"
 
           aws s3 cp frontend/dist/index.html \
-            "s3://${{ vars.FRONTEND_BUCKET }}/index.html" \
+            "s3://${FRONTEND_BUCKET}/index.html" \
             --cache-control "no-cache,no-store,must-revalidate" \
             --content-type "text/html"
-          
+
+          echo "::notice::Frontend deployment completed"
+
       # ------------------------------------------------------
-      # Retrieve existing DEV task definition
+      # RETRIEVE EXISTING ECS TASK DEFINITION
       # ------------------------------------------------------
 
       - name: Download DEV ECS task definition
         run: |
+          set -euo pipefail
+
           aws ecs describe-task-definition \
             --task-definition "${{ vars.ECS_TASK_FAMILY }}" \
             --query taskDefinition \
             --output json > task-definition.json
 
+          echo "Existing ECS task definition downloaded"
+
       # ------------------------------------------------------
-      # Update container image using AWS official action
+      # RENDER UPDATED ECS TASK DEFINITION
       # ------------------------------------------------------
 
       - name: Render DEV ECS task definition
@@ -265,10 +335,10 @@ jobs:
         with:
           task-definition: task-definition.json
           container-name: ${{ vars.ECS_CONTAINER_NAME }}
-          # FIXED: Reconstruct full URI directly using secret + var + output digest
           image: ${{ vars.DOCKERHUB_REPOSITORY }}@${{ needs.build-and-publish.outputs.docker_digest }}
+
       # ------------------------------------------------------
-      # Deploy updated task definition to DEV ECS
+      # DEPLOY BACKEND TO ECS
       # ------------------------------------------------------
 
       - name: Deploy backend to DEV ECS
@@ -280,17 +350,30 @@ jobs:
           wait-for-service-stability: true
 
       # ------------------------------------------------------
-      # Invalidate DEV CloudFront cache
+      # CLOUDFRONT INVALIDATION
       # ------------------------------------------------------
 
       - name: Invalidate DEV CloudFront cache
         run: |
+          set -euo pipefail
+
           aws cloudfront create-invalidation \
             --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" \
             --paths "/*"
 
+          echo "::notice::CloudFront invalidation requested"
+
+      # ------------------------------------------------------
+      # DEV DEPLOYMENT SUMMARY
+      # ------------------------------------------------------
+
       - name: DEV deployment summary
         run: |
-          echo "DEV deployment completed."
+          echo "::group::DEV Deployment Summary"
+
+          echo "Environment: DEV"
           echo "Release: ${{ needs.build-and-publish.outputs.release_id }}"
-          echo "Digest: ${{ needs.build-and-publish.outputs.docker_digest }}" 
+          echo "Docker Digest: ${{ needs.build-and-publish.outputs.docker_digest }}"
+          echo "Deployment Status: SUCCESS"
+
+          echo "::endgroup::"
